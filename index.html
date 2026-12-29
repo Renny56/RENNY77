@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Assistant</title>
+<style>
+:root{color-scheme:light;--bg:#eef3f1;--card:#fff;--ink:#14261f;--mute:#52665e;--go:#0b6e54;--on:#fff}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0f1a16;--card:#1a2a24;--ink:#e6f2ed;--mute:#9fb5ac;--go:#5fd3ab;--on:#08140f}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,sans-serif}
+main{max-width:520px;margin:auto;padding:20px}
+h1{font-size:1.5rem}
+input,button,.act{font:inherit;border-radius:10px;padding:12px;min-height:48px;border:1px solid var(--mute);background:var(--card);color:var(--ink)}
+input{width:100%;margin-bottom:8px}
+button.main,.act{background:var(--go);color:var(--on);border:0;font-weight:600}
+.act{display:inline-block;text-decoration:none;margin-top:8px}
+.row{display:flex;gap:8px}.row>*{flex:1}
+.msg{background:var(--card);border-radius:12px;padding:12px;margin-top:10px;overflow-wrap:anywhere}
+small,summary{color:var(--mute)}
+details{margin-top:24px}
+li button{min-height:32px;padding:2px 10px;margin-left:8px}
+</style>
+</head>
+<body>
+<main>
+<h1>My Assistant</h1>
+<input id="cmd" placeholder="Try: open efootball" aria-label="Command">
+<div class="row">
+  <button id="mic">🎤 Speak</button>
+  <button id="send" class="main">Run</button>
+</div>
+<div id="log" aria-live="polite"></div>
+
+<details>
+  <summary>Contacts (saved only in this browser)</summary>
+  <p><input id="name" placeholder="Name" aria-label="Name">
+  <input id="num" type="tel" placeholder="Phone number" aria-label="Phone number"></p>
+  <div class="row"><button id="add">Save contact</button><button id="pick">Pick from phone</button></div>
+  <ul id="list"></ul>
+</details>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let contacts = [];
+try { contacts = JSON.parse(localStorage.getItem('contacts')) || []; } catch (e) {}
+
+const apps = {
+  efootball: 'https://play.google.com/store/apps/details?id=jp.konami.pesam',
+  whatsapp: 'whatsapp://send',
+  youtube: 'https://www.youtube.com',
+  maps: 'https://maps.google.com',
+  gmail: 'https://mail.google.com'
+};
+
+function say(text, label, href) {
+  const box = document.createElement('div');
+  box.className = 'msg';
+  const p = document.createElement('div');
+  p.textContent = text;
+  box.append(p);
+  if (href) {
+    const a = document.createElement('a');
+    a.className = 'act';
+    a.textContent = label;
+    a.href = href;
+    box.append(a);
+  }
+  $('log').prepend(box);
+}
+
+function run(raw) {
+  const text = raw.trim();
+  if (!text) return;
+  const t = text.toLowerCase().replace(/[?.!]+$/, '');
+  let m;
+  if ((m = t.match(/^(?:call|phone)\s+(.+?)(?:\s+(?:by|on|with|using))?(?:\s+sim\s*(1|2|one|two))?$/))) {
+    const who = m[1];
+    const sim = m[2] ? ' Choose SIM ' + m[2].replace('one', '1').replace('two', '2') + ' when your phone asks.' : '';
+    if (/^\+?[\d\s-]{3,}$/.test(who)) return say('Ready to dial ' + who + '.' + sim, 'Call ' + who, 'tel:' + who.replace(/[\s-]/g, ''));
+    const found = contacts.filter(c => c.name.toLowerCase().includes(who));
+    if (!found.length) return say('No contact called "' + who + '". Add it under Contacts below.');
+    found.forEach(c => say(c.name + ', ' + c.num + '.' + sim, 'Call ' + c.name, 'tel:' + c.num.replace(/[^\d+*#]/g, '')));
+  } else if (/who.*(text|messag)/.test(t)) {
+    say('A web page cannot read your WhatsApp messages. Open WhatsApp to check.', 'Open WhatsApp', apps.whatsapp);
+  } else if ((m = t.match(/^(?:open|launch|play)\s+(.+)$/))) {
+    if (window.Android) {
+      const name = Android.open(m[1]);
+      return say(name ? 'Opening ' + name + '.' : 'No installed app matches "' + m[1] + '".');
+    }
+    const key = m[1].replace(/\s+/g, '');
+    if (!Object.hasOwn(apps, key)) return say('I can only open: ' + Object.keys(apps).join(', ') + '.');
+    const note = key === 'efootball' ? ' This goes through the Play Store. Tap Open there.' : '';
+    say('Ready to open ' + m[1] + '.' + note, 'Open ' + m[1], apps[key]);
+  } else {
+    say('I did not understand "' + text + '". Try "call 0700 000000", "call John on SIM 1" or "open YouTube".');
+  }
+}
+
+function save() {
+  try { localStorage.setItem('contacts', JSON.stringify(contacts)); }
+  catch (e) { say('This browser would not save the contact.'); }
+  draw();
+}
+function draw() {
+  $('list').replaceChildren(...contacts.map((c, i) => {
+    const li = document.createElement('li');
+    const b = document.createElement('button');
+    b.textContent = 'Remove';
+    b.onclick = () => { contacts.splice(i, 1); save(); };
+    li.append(c.name + ' ' + c.num, b);
+    return li;
+  }));
+}
+
+$('send').onclick = () => { run($('cmd').value); $('cmd').value = ''; };
+$('cmd').onkeydown = e => { if (e.key === 'Enter') $('send').click(); };
+$('add').onclick = () => {
+  const name = $('name').value.trim(), num = $('num').value.trim();
+  if (!name || !num) return say('Enter both a name and a number.');
+  contacts.push({ name, num });
+  $('name').value = $('num').value = '';
+  save();
+};
+$('pick').onclick = async () => {
+  if (!navigator.contacts?.select) return say('This browser cannot pick contacts. Type them in instead.');
+  try {
+    const chosen = await navigator.contacts.select(['name', 'tel'], { multiple: true });
+    chosen.forEach(c => {
+      if (c.name?.[0] && c.tel?.[0]) contacts.push({ name: c.name[0], num: c.tel[0] });
+    });
+    save();
+  } catch (e) { say('Could not get contacts.'); }
+};
+
+const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+$('mic').onclick = () => {
+  if (window.Android) return Android.listen();
+  if (!Speech) return say('Voice is not supported in this browser. Try Chrome.');
+  const r = new Speech();
+  r.lang = 'en-KE';
+  r.onstart = () => { $('mic').textContent = 'Listening…'; };
+  r.onresult = e => run(e.results[0][0].transcript);
+  r.onerror = e => say('Voice failed (' + e.error + '). Check microphone permission.');
+  r.onend = () => { $('mic').textContent = '🎤 Speak'; };
+  r.start();
+};
+draw();
+</script>
+</body>
+</html>
